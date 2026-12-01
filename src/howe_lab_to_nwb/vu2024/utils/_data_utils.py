@@ -1,5 +1,10 @@
 import re
 from datetime import datetime
+from pathlib import Path
+from typing import List, Optional, Union
+
+import numpy as np
+from pymatreader import read_mat
 
 import pandas as pd
 
@@ -77,3 +82,31 @@ def _get_indicator_from_aav_string(aav_string: str) -> str:
         )
 
     return indicator
+
+
+def _get_stimulated_fiber_numbers(
+    session_folder_path: Union[str, Path], raw_behavior_file_name: str
+) -> Optional[List[int]]:
+    """
+    Returns the numbers of the fibers that delivered the optogenetic stimulation in a session (starting at 1).
+
+    The numbers are read from the 'stimFibers.mat' file of the session folder. For the sessions without this file,
+    the number is in the name of the raw behavior file (e.g. 'opto2_stim_stria_13_2023.03.14_13.40.05.mat' -> 13,
+    'opto10-fib13_2023.10.05_18.35.02.mat' -> 13). Returns None when neither tells the stimulated fibers.
+
+    Parameters
+    ----------
+    session_folder_path : str or Path
+        The folder of the session.
+    raw_behavior_file_name : str
+        The name of the raw behavior file of the session.
+    """
+    stimulated_fibers_file_path = Path(session_folder_path) / "stimFibers.mat"
+    if stimulated_fibers_file_path.exists():
+        stimulated_fibers = read_mat(filename=str(stimulated_fibers_file_path))["stimFibers"]
+        return [int(fiber_number) for fiber_number in np.atleast_1d(stimulated_fibers)]
+
+    match = re.search(r"(?:fiber|fib|stim_stria_|stim_)(\d+)_", raw_behavior_file_name)
+    if match is None:
+        return None
+    return [int(match.group(1))]

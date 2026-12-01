@@ -55,6 +55,24 @@ class Vu2024BehaviorInterface(BaseTemporalAlignmentInterface):
             return timestamps[:6000]
         return timestamps
 
+    def _get_behavior_data_with_timestamps(self) -> tuple:
+        """
+        Return the behavior data and the timestamps without the samples that have no time.
+
+        The behavior recording can stop before the camera, and the last sample of the file then has no time (NaN).
+        """
+        behavior_data = read_mat(filename=self.source_data["file_path"])
+        timestamps = np.asarray(self.get_timestamps(), dtype="float64")
+        has_time = ~np.isnan(timestamps)
+        if has_time.all():
+            return behavior_data, timestamps
+
+        num_samples = len(timestamps)
+        for name, values in behavior_data.items():
+            if isinstance(values, np.ndarray) and values.ndim == 1 and len(values) == num_samples:
+                behavior_data[name] = values[has_time]
+        return behavior_data, timestamps[has_time]
+
     def set_aligned_timestamps(self, aligned_timestamps: np.ndarray) -> None:
         self._timestamps = np.array(aligned_timestamps)
 
@@ -137,8 +155,8 @@ class Vu2024BehaviorInterface(BaseTemporalAlignmentInterface):
         behavior_metadata = metadata["Behavior"]
         time_series_metadata = behavior_metadata["TimeSeries"]
 
-        behavior_data = read_mat(filename=self.source_data["file_path"])
-        timestamps = self.get_timestamps(stub_test=stub_test)
+        behavior_data, timestamps = self._get_behavior_data_with_timestamps()
+        timestamps = timestamps[:end_frame]
 
         behavior = get_module(
             nwbfile,
@@ -170,14 +188,61 @@ class Vu2024BehaviorInterface(BaseTemporalAlignmentInterface):
         )
         behavior.add(velocity_xy)
 
+    def add_virmen_signals(self, nwbfile: NWBFile, stub_test: Optional[bool] = False) -> None:
+        """
+        Add the variables of the ViRMEn task to the NWBFile, for the sessions that were run in ViRMEn.
+
+        The behavior file holds the average of each variable over the samples of the frame.
+        """
+        end_frame = 6000 if stub_test else None
+        behavior_data, timestamps = self._get_behavior_data_with_timestamps()
+
+        virmen_time_series_metadata = dict(
+            virmen_trial=dict(name="VirmenTrial", description="The number of the trial of the ViRMEn task."),
+            virmen_phase=dict(
+                name="VirmenPhase", description="The number of the phase of the trial in the ViRMEn task."
+            ),
+            virmen_world=dict(name="VirmenWorld", description="The identifier of the ViRMEn world that was shown."),
+            virmen_trialITI=dict(
+                name="VirmenTrialITI", description="The inter-trial interval of the trial in the ViRMEn task.", unit="s"
+            ),
+            virmen_taskTimer=dict(
+                name="VirmenTaskTimer", description="The timer of the ViRMEn task ('virmen_taskTimer').", unit="s"
+            ),
+            virmen_viewAngle=dict(
+                name="VirmenViewAngle", description="The view angle in the ViRMEn world ('virmen_viewAngle')."
+            ),
+        )
+        if not any(name in behavior_data for name in virmen_time_series_metadata):
+            return
+
+        behavior = get_module(nwbfile, name="behavior")
+        velocity_time_series = behavior["AngularVelocity"]
+        for source_name, time_series_metadata in virmen_time_series_metadata.items():
+            if source_name not in behavior_data:
+                continue
+            description = (
+                f"{time_series_metadata['description']} The values are the '{source_name}' variable of the behavior "
+                "file, which is the average over the samples of each frame, so the frames at a change hold "
+                "intermediate values."
+            )
+            behavior.add(
+                TimeSeries(
+                    name=time_series_metadata["name"],
+                    description=description,
+                    data=np.asarray(behavior_data[source_name], dtype="float64")[:end_frame],
+                    unit=time_series_metadata.get("unit", "n.a."),
+                    timestamps=velocity_time_series,
+                )
+            )
+
     def add_binary_signals(self, nwbfile: NWBFile, metadata: dict):
         """
         Add the binary signals (licking, light, tone, and reward delivery) to the NWBFile.
         The onset and offset times are determined by the changes in the binary signals.
         # Reference for calculation: https://zenodo.org/records/10272874 salientStim_getTrialTimes.m
         """
-        behavior_data = read_mat(filename=self.source_data["file_path"])
-        timestamps = self.get_timestamps()
+        behavior_data, timestamps = self._get_behavior_data_with_timestamps()
 
         events_metadata = metadata["Behavior"]["TimeIntervals"]
 
@@ -185,6 +250,9 @@ class Vu2024BehaviorInterface(BaseTemporalAlignmentInterface):
             stimulus_led="Light",
             stimulus_led2="Light",
             stimulus_sound="Tone",
+            stimulus_sound1="Tone1",
+            stimulus_sound2="Tone2",
+            squareSwitch="OptogeneticStimulation",
             lick="Lick",
             reward="Reward",
         )
@@ -208,11 +276,13 @@ class Vu2024BehaviorInterface(BaseTemporalAlignmentInterface):
             stim_on = sorted(stim_on)
             stim_off = sorted(stim_off)
 
-            # Adjust for mismatches
-            if stim_off[0] < stim_on[0]:
+            # Adjust for mismatches: an event that is on at the start or at the end of the file is not complete
+            if len(stim_off) and stim_off[0] < stim_on[0]:
                 stim_off = stim_off[1:]
-            if stim_on[-1] > stim_off[-1]:
+            if not len(stim_off) or stim_on[-1] > stim_off[-1]:
                 stim_on = stim_on[:-1]
+            if not len(stim_on):
+                continue
 
             event_dfs.append(
                 pd.DataFrame(
@@ -230,7 +300,11 @@ class Vu2024BehaviorInterface(BaseTemporalAlignmentInterface):
         events = TimeIntervals(**events_metadata)
         events.add_column(
             name="event_type",
-            description="The type of event (licking, light, tone or reward delivery).",
+            description=(
+                "The type of event: 'Lick', 'Reward', 'Light', 'Tone' (or 'Tone1' and 'Tone2' in the sessions with "
+                "two sound channels, named after the 'stimulus_sound1' and 'stimulus_sound2' channels of the "
+                "behavior file) and 'OptogeneticStimulation' (the 'squareSwitch' channel that gates the laser)."
+            ),
         )
 
         event_df = pd.concat(event_dfs)
@@ -261,4 +335,5 @@ class Vu2024BehaviorInterface(BaseTemporalAlignmentInterface):
             stub_test=stub_test,
             ball_diameter_in_meters=ball_diameter_in_meters,
         )
+        self.add_virmen_signals(nwbfile=nwbfile, stub_test=stub_test)
         self.add_binary_signals(nwbfile=nwbfile, metadata=metadata)

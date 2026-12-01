@@ -36,18 +36,56 @@ The resulting "binned" behavioral data measures have one datapoint (calculated v
 ### Timestamps
 
 The behavior signals use the `timestamp` variable of the "binned" behavior file, which has one value for each imaging frame.
+The behavior recording can stop before the camera, and the last sample of the "binned" behavior file then has no time (NaN).
+The samples without a time are not written.
 
 The imaging and the fiber photometry series use the frame times that HCImage stored in the .cxd file. These times are
-shifted to place the first frame at the first `timestamp` of the "binned" behavior file. When the .cxd file does not hold
+shifted to place the first frame at its time in the behavior recording. When the .cxd file does not hold
 one increasing time for each frame, the conversion warns and the frame times are the frame index divided by the sampling
 frequency.
+
+The time of the first frame comes from the frame pulses that the camera sends to the NIDAQ card (`ttlIn1`, `ttlIn2`).
+The first `timestamp` of the "binned" behavior file is not always the time of the first frame of the movie:
+
+- When two cameras record in separate .cxd files, the "aligned" behavior files are trimmed to the frames that both
+  cameras have in common, so the file of the camera that started first begins at a later frame of its movie
+  (Grid9: the red movie starts 20 frames before the first `timestamp` of its behavior file).
+- The behavior recording can hold the frame pulses of more than one movie, and the "binned" behavior file in the data
+  table can belong to a different movie than the imaging file (DL15 210921).
+
+The movie is therefore the train of frame pulses with the number of pulses closest to the number of frames in the .cxd
+file, and the first frame gets the time of the first pulse of that train. The "binned" behavior files give each frame
+the time of its pulse plus a fixed offset (half a frame in most sessions, zero in others); the same offset is added so
+that the imaging and the behavior data use the same convention. See `get_first_frame_time` in `utils/alignment.py`.
 
 The sampling frequency in the .cxd file is the rate of all frames in the file. When two excitation wavelengths alternate
 in the same .cxd file, `dual_wavelength_session_to_nwb` divides this rate by the number of wavelengths. `CxdImagingExtractor`
 does not change the rate on its own: the `sampling_frequency` of the selected frames is required when `frame_indices` is used.
 
-The frame pulses that the cameras send to the NIDAQ card (`ttlIn1`, `ttlIn2`) are not used for the imaging and fiber
-photometry times.
+### Events and task variables
+
+The binary channels of the "binned" behavior file are written as intervals to the `TimeIntervals` table of the
+`behavior` processing module, with the type of the event in the `event_type` column:
+
+| Channel in the behavior file      | `event_type`             |
+|-----------------------------------|--------------------------|
+| `lick`                            | `Lick`                   |
+| `reward`                          | `Reward`                 |
+| `stimulus_led`, `stimulus_led2`   | `Light`                  |
+| `stimulus_sound`                  | `Tone`                   |
+| `stimulus_sound1`, `stimulus_sound2` | `Tone1`, `Tone2`      |
+| `squareSwitch`                    | `OptogeneticStimulation` |
+
+The frequency of each tone is not written. In the sessions with more than one tone frequency (e.g. DL18) it is stored in
+a MATLAB table object (`experimentSetup.exp.trials`) that cannot be read from Python.
+
+For the optogenetic sessions, the fibers that delivered the stimulation are marked in the `stimulated` column of the
+`FiberPhotometryTable`. `convert_all_single_wavelength_sessions` reads them from the `stimFibers.mat` file of the session
+folder, or from the name of the raw behavior file when this file is missing (e.g. `opto2_stim_stria_13_<date>_<time>.mat`).
+
+For the sessions that were run in ViRMEn, the `virmen_trial`, `virmen_phase`, `virmen_world`, `virmen_trialITI`,
+`virmen_taskTimer` and `virmen_viewAngle` variables are written as `TimeSeries` to the `behavior` processing module
+(`VirmenTrial`, `VirmenPhase`, ...).
 
 ### Preprocessing steps
 

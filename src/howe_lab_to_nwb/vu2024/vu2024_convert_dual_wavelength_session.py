@@ -103,12 +103,14 @@ def dual_wavelength_session_to_nwb(
         stub_test=stub_test,
     )
 
-    second_frame_starting_time = second_behavior_data["timestamp"][0]
+    # The second excitation wavelength has its own processed behavior file, which is not written to the NWB file.
+    # Its first sample is not always the first frame of the second imaging file, so only its starting time is passed.
+    second_behavior_starting_time = second_behavior_data["timestamp"][0]
     # Add data from the second excitation wavelength and write to NWB file
     single_wavelength_session_to_nwb(
         raw_imaging_file_path=raw_imaging_file_paths[1],
         frame_indices=second_frame_indices,
-        aligned_starting_time=second_frame_starting_time,
+        behavior_starting_time=second_behavior_starting_time,
         raw_fiber_photometry_file_path=fiber_photometry_file_paths[1],
         fiber_locations_file_path=fiber_locations_file_path,
         excitation_wavelength_in_nm=excitation_wavelengths_in_nm[1],

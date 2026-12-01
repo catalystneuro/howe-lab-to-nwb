@@ -8,6 +8,7 @@ from neuroconv.tools.signal_processing import get_rising_frames_from_ttl
 from pymatreader import read_mat
 from pynwb import NWBFile
 
+from howe_lab_to_nwb.vu2024.utils.alignment import get_first_frame_time
 from howe_lab_to_nwb.vu2024.interfaces import (
     CxdImagingInterface,
     Vu2024FiberPhotometryInterface,
@@ -42,26 +43,39 @@ class Vu2024NWBConverter(NWBConverter):
 
         return metadata_schema
 
-    def temporally_align_data_interfaces(self, aligned_starting_time: Optional[float] = None) -> None:
+    def temporally_align_data_interfaces(self, behavior_starting_time: Optional[float] = None) -> None:
+        """
+        Place the frame times of the imaging file on the clock of the behavior recording.
+
+        Parameters
+        ----------
+        behavior_starting_time : float, optional
+            The time of the first sample of the processed behavior file that belongs to the imaging file.
+            If None, it is read from the behavior interface.
+        """
         if self.aligned:
             return
         imaging = self.data_interface_objects["Imaging"]
         fiber_photometry = self.data_interface_objects["FiberPhotometry"]
 
-        has_behavior = "Behavior" in self.data_interface_objects
-        # Align the starting time of the imaging data to the starting time of the behavior data (aligned timestamps)
-        if has_behavior and aligned_starting_time is None:
-            behavior = self.data_interface_objects["Behavior"]
-            behavior_timestamps = behavior.get_timestamps()
-            aligned_starting_time = behavior_timestamps[0]
+        if behavior_starting_time is None:
+            if "Behavior" not in self.data_interface_objects:
+                raise ValueError("Either the behavior interface or 'behavior_starting_time' must be provided.")
+            behavior_starting_time = self.data_interface_objects["Behavior"].get_timestamps()[0]
 
-        # Align the starting time of the imaging data to the starting time of the behavior data
-        # The frame times from the .cxd file do not start at zero when only a selection of the frames is extracted,
-        # so the times are shifted to place the first frame at the aligned starting time.
-        imaging_timestamps = imaging.get_timestamps()
-        imaging.set_aligned_timestamps(
-            aligned_timestamps=imaging_timestamps - imaging_timestamps[0] + aligned_starting_time
+        # The time of the first extracted frame, from the frame pulses of the camera in the behavior recording.
+        frame_indices = imaging.source_data.get("frame_indices")
+        first_frame_time = get_first_frame_time(
+            frame_pulse_times=fiber_photometry.get_original_timestamps(),
+            behavior_starting_time=behavior_starting_time,
+            num_frames_in_file=imaging.imaging_extractor.get_num_frames_in_file(),
+            first_frame_index=0 if frame_indices is None else frame_indices[0],
         )
+
+        # The frame times from the .cxd file do not start at zero when only a selection of the frames is extracted,
+        # so the times are shifted to place the first extracted frame at its time in the behavior recording.
+        imaging_timestamps = imaging.get_timestamps()
+        imaging.set_aligned_timestamps(aligned_timestamps=imaging_timestamps - imaging_timestamps[0] + first_frame_time)
 
         # Use the aligned timestamps to override the timestamps in the fiber photometry data
         aligned_timestamps = imaging.get_timestamps()
@@ -96,9 +110,9 @@ class Vu2024NWBConverter(NWBConverter):
         nwbfile: NWBFile,
         metadata,
         conversion_options: Optional[dict] = None,
-        aligned_starting_time: Optional[float] = None,
+        behavior_starting_time: Optional[float] = None,
     ) -> None:
-        self.temporally_align_data_interfaces(aligned_starting_time=aligned_starting_time)
+        self.temporally_align_data_interfaces(behavior_starting_time=behavior_starting_time)
         # set custom description for the 'ophys' processing module
         _ = get_module(
             nwbfile=nwbfile, name="ophys", description="Constains the processed imaging and fiber photometry data."

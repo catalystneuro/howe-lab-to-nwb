@@ -42,6 +42,8 @@ def convert_all_dual_wavelength_sessions(
         _get_subject_metadata_from_dataframe,
         _get_ttl_stream_name_from_file_path,
         _get_indicator_from_aav_string,
+        _get_raw_behavior_file_name,
+        _get_raw_imaging_file_path,
     )
 
     data_table_dict = pd.read_excel(data_table_path, sheet_name=["Sessions", "Mice"])
@@ -71,7 +73,7 @@ def convert_all_dual_wavelength_sessions(
         subject_id = str(subject_id).replace("-", "")
         subject_folder_path = folder_path / subject_id
 
-        behavior_file_name = table["Raw behavior file"].values[0]
+        behavior_file_name = _get_raw_behavior_file_name(table["Raw behavior file"].values[0])
         ttl_file_paths = list(subject_folder_path.rglob(behavior_file_name))
         if not len(ttl_file_paths):
             warn(f"Raw behavior file not found: '{behavior_file_name}'. Skipping session.")
@@ -80,7 +82,10 @@ def convert_all_dual_wavelength_sessions(
 
         session_folder_path = ttl_file_paths[0].parent
 
-        imaging_file_paths = [session_folder_path / file_path for file_path in table["Raw imaging file"]]
+        imaging_file_paths = [
+            _get_raw_imaging_file_path(session_folder_path=session_folder_path, file_name=file_name)
+            for file_name in table["Raw imaging file"]
+        ]
         processed_behavior_file_paths = [
             session_folder_path / file_path for file_path in table["Processed behavior file"]
         ]
@@ -88,21 +93,18 @@ def convert_all_dual_wavelength_sessions(
             session_folder_path / file_path for file_path in table["Processed photometry data"]
         ]
 
-        if len(set(imaging_file_paths)) == 1:
-            imaging_file_name = imaging_file_paths[0].stem
-            motion_corrected_file_paths = list(session_folder_path.glob(f"{imaging_file_name}*.tif"))
-
-        else:
-            motion_corrected_file_paths = []
-            for imaging_file_path in imaging_file_paths:
-                imaging_file_name = imaging_file_path.stem
-                files = list(session_folder_path.glob(f"{imaging_file_name}*.tif"))
-                motion_corrected_file_paths.extend(files)
-        if not len(motion_corrected_file_paths):
-            motion_corrected_file_paths = [None] * len(imaging_file_paths)
-
-        if len(motion_corrected_file_paths) != len(imaging_file_paths):
-            raise ValueError("The number of motion corrected imaging files must match the number of raw imaging files.")
+        # The motion corrected imaging file of each wavelength has the name of its processed photometry file
+        # (e.g. 'Data00148_405_crop_MC_ROIs.mat' -> 'Data00148_405_crop_MC.tif'), so the files are matched by name
+        # to keep the order of the wavelengths.
+        motion_corrected_file_paths = []
+        for fiber_photometry_file_path in fiber_photometry_file_paths:
+            motion_corrected_file_path = session_folder_path / fiber_photometry_file_path.name.replace(
+                "_ROIs.mat", ".tif"
+            )
+            is_motion_corrected_file = (
+                motion_corrected_file_path.suffix == ".tif" and motion_corrected_file_path.exists()
+            )
+            motion_corrected_file_paths.append(motion_corrected_file_path if is_motion_corrected_file else None)
 
         fiber_locations_file_path = session_folder_path.parent / f"{subject_id}_fiber_locations.xlsx"
         if not fiber_locations_file_path.exists():
@@ -139,6 +141,7 @@ def convert_all_dual_wavelength_sessions(
             behavior_file_paths=processed_behavior_file_paths,
             nwbfile_path=nwbfile_path,
             subject_metadata=subject_metadata,
+            stub_test=stub_test,
         )
 
         results = list(inspect_nwbfile(nwbfile_path=nwbfile_path))

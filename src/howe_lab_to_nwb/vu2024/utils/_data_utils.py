@@ -110,3 +110,44 @@ def _get_stimulated_fiber_numbers(
     if match is None:
         return None
     return [int(match.group(1))]
+
+
+def _get_raw_behavior_file_name(file_name: str) -> str:
+    """
+    Returns the name of the raw behavior file with the '.mat' extension.
+
+    The data table gives some of the raw behavior files without the extension
+    (e.g. '842-threeCue_2022.11.18_16.09.28' -> '842-threeCue_2022.11.18_16.09.28.mat').
+    """
+    file_name = str(file_name)
+    if file_name.endswith(".mat"):
+        return file_name
+    return f"{file_name}.mat"
+
+
+def _get_raw_imaging_file_path(session_folder_path: Union[str, Path], file_name: str) -> Path:
+    """
+    Returns the path of the raw imaging file of a session.
+
+    When the file named in the data table is not in the session folder, the single .cxd file that starts with the
+    same name is returned (e.g. '842-3directionPav00051.cxd' -> '842-3directionPav00051-001.cxd').
+
+    Parameters
+    ----------
+    session_folder_path : str or Path
+        The folder of the session.
+    file_name : str
+        The name of the raw imaging file in the data table.
+    """
+    session_folder_path = Path(session_folder_path)
+    file_path = session_folder_path / file_name
+    if file_path.exists():
+        return file_path
+
+    file_paths = list(session_folder_path.glob(f"{file_path.stem}*.cxd"))
+    if len(file_paths) != 1:
+        raise FileNotFoundError(
+            f"The raw imaging file '{file_name}' is not in '{session_folder_path}', and {len(file_paths)} .cxd files "
+            "start with the same name."
+        )
+    return file_paths[0]

@@ -42,6 +42,8 @@ def convert_all_dual_wavelength_sessions(
         _get_subject_metadata_from_dataframe,
         _get_ttl_stream_name_from_file_path,
         _get_indicator_from_aav_string,
+        _get_raw_behavior_file_name,
+        _get_raw_imaging_file_path,
     )
 
     data_table_dict = pd.read_excel(data_table_path, sheet_name=["Sessions", "Mice"])
@@ -71,7 +73,7 @@ def convert_all_dual_wavelength_sessions(
         subject_id = str(subject_id).replace("-", "")
         subject_folder_path = folder_path / subject_id
 
-        behavior_file_name = table["Raw behavior file"].values[0]
+        behavior_file_name = _get_raw_behavior_file_name(table["Raw behavior file"].values[0])
         ttl_file_paths = list(subject_folder_path.rglob(behavior_file_name))
         if not len(ttl_file_paths):
             warn(f"Raw behavior file not found: '{behavior_file_name}'. Skipping session.")
@@ -80,7 +82,10 @@ def convert_all_dual_wavelength_sessions(
 
         session_folder_path = ttl_file_paths[0].parent
 
-        imaging_file_paths = [session_folder_path / file_path for file_path in table["Raw imaging file"]]
+        imaging_file_paths = [
+            _get_raw_imaging_file_path(session_folder_path=session_folder_path, file_name=file_name)
+            for file_name in table["Raw imaging file"]
+        ]
         processed_behavior_file_paths = [
             session_folder_path / file_path for file_path in table["Processed behavior file"]
         ]

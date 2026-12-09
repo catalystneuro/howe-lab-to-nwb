@@ -303,7 +303,10 @@ class Vu2024BehaviorInterface(BaseTemporalAlignmentInterface):
             description=(
                 "The type of event: 'Lick', 'Reward', 'Light', 'Tone' (or 'Tone1' and 'Tone2' in the sessions with "
                 "two sound channels, named after the 'stimulus_sound1' and 'stimulus_sound2' channels of the "
-                "behavior file) and 'OptogeneticStimulation' (the 'squareSwitch' channel that gates the laser)."
+                "behavior file) and 'OptogeneticStimulation' (the 'squareSwitch' channel that gates the laser). "
+                "The start and stop times of 'OptogeneticStimulation' are those of the gate signal, which can stay "
+                "high for longer than the laser stimulation itself (1 s in Vu et al. 2024), so they are not a "
+                "record of the laser output."
             ),
         )
 

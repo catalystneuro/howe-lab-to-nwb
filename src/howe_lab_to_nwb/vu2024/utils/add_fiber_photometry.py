@@ -50,7 +50,12 @@ def add_fiber_photometry_table(nwbfile: NWBFile, metadata: dict):
     fiber_photometry_table = FiberPhotometryTable(**fiber_photometry_table_metadata)
     fiber_photometry_table.add_column(
         name="allen_atlas_coordinates",
-        description="The fiber tip coordinates (AP, ML, DV) in Allen Brain Atlas coordinates",
+        description=(
+            "The fiber tip position (AP, ML, DV) as voxel indices in the Allen Mouse Brain Common Coordinate "
+            "Framework at 10 micrometer resolution, from the 'fiber_bottom_AP_idx', 'fiber_bottom_ML_idx' and "
+            "'fiber_bottom_DV_idx' columns of the fiber locations file. The 'coordinates' column holds the same "
+            "positions in mm."
+        ),
     )
     fiber_photometry_table.add_column(
         name="included",

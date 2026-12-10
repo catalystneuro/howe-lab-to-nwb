@@ -1,8 +1,11 @@
 """Tests of the temporal alignment of the Vu2024NWBConverter."""
 
+from datetime import datetime, timezone
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from pynwb import NWBFile
 
 from howe_lab_to_nwb.vu2024 import Vu2024NWBConverter
 from howe_lab_to_nwb.vu2024.interfaces import CxdImagingInterface
@@ -163,3 +166,52 @@ def test_one_photon_series_is_written_with_the_frame_times(make_cxd_file):
     expected_timestamps = FRAME_TIMES[frame_indices] - FRAME_TIMES[frame_indices[0]] + FRAME_PULSE_TIMES[1]
     assert one_photon_series.rate is None
     assert_allclose(one_photon_series.timestamps, expected_timestamps, rtol=0, atol=1e-12)
+
+
+class VideoStandIn:
+    """Stands in for a video interface, which only receives timestamps in the alignment."""
+
+    def __init__(self, file_path: str):
+        self.source_data = dict(file_paths=[file_path])
+        self.aligned_timestamps = None
+
+    def set_aligned_timestamps(self, aligned_timestamps) -> None:
+        self.aligned_timestamps = aligned_timestamps
+
+
+def test_video_without_frame_pulses_is_left_unsynchronized(make_cxd_file, tmp_path):
+    """A camera line without pulses gives no frame times, so the video keeps the timing of its file."""
+    from scipy.io import savemat
+
+    num_samples = 400
+    pulses = np.zeros(num_samples)
+    pulses[50:350:10] = 5.0
+    ttl_file_path = tmp_path / "behavior.mat"
+    savemat(ttl_file_path, dict(ttlIn3=pulses, ttlIn4=np.zeros(num_samples), timestamp=np.arange(num_samples) / 100.0))
+
+    imaging_interface = CxdImagingInterface(
+        file_path=make_cxd_file(delta_ts=list(FRAME_TIMES), time_increment=TIME_INCREMENT)
+    )
+    converter = make_converter(
+        imaging_interface=imaging_interface, behavior_timestamps=FRAME_PULSE_TIMES + BEHAVIOR_TIME_OFFSET
+    )
+    converter.data_interface_objects["FiberPhotometry"].source_data = dict(ttl_file_path=str(ttl_file_path))
+    video_with_pulses = VideoStandIn(file_path="mouse_video1.avi")
+    video_without_pulses = VideoStandIn(file_path="mouse_video2.avi")
+    converter.data_interface_objects.update(Video1=video_with_pulses, Video2=video_without_pulses)
+
+    converter.temporally_align_data_interfaces()
+
+    assert len(video_with_pulses.aligned_timestamps[0]) > 0
+    assert video_without_pulses.aligned_timestamps is None
+    assert converter.unsynchronized_video_keys == ["Video2"]
+
+    nwbfile = NWBFile(
+        session_description="test", identifier="test", session_start_time=datetime(2024, 1, 1, tzinfo=timezone.utc)
+    )
+    converter.add_unsynchronized_video(nwbfile=nwbfile, file_path="mouse_video2.avi", name="Video: mouse_video2")
+    video = nwbfile.acquisition["Video: mouse_video2"]
+    assert np.isnan(video.starting_time)
+    assert video.rate == 30.0
+    assert video.timestamps is None
+    assert "cannot be aligned" in video.description

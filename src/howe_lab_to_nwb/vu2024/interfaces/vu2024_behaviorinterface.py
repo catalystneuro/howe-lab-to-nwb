@@ -306,7 +306,10 @@ class Vu2024BehaviorInterface(BaseTemporalAlignmentInterface):
                 "behavior file) and 'OptogeneticStimulation' (the 'squareSwitch' channel that gates the laser). "
                 "The start and stop times of 'OptogeneticStimulation' are those of the gate signal, which can stay "
                 "high for longer than the laser stimulation itself (1 s in Vu et al. 2024), so they are not a "
-                "record of the laser output."
+                "record of the laser output. "
+                "The 'Tone' times are the edges of the sound trigger channel and are not shifted. The analysis code of "
+                "Vu et al. 2024 (doi:10.5281/zenodo.10272874, e.g. Fig04/general_functions/sal_stim_glm.m, 'tone lag') "
+                "moves the tone onsets later by 11 imaging frames at 30 Hz, and by 6 frames at 18 Hz, before analysis."
             ),
         )
 

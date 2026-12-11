@@ -4,3 +4,4 @@ from .add_fiber_photometry import (
     update_ophys_metadata,
     update_fiber_photometry_metadata,
 )
+from .alignment import get_first_frame_time

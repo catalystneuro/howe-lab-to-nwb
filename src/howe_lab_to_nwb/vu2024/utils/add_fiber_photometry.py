@@ -50,11 +50,19 @@ def add_fiber_photometry_table(nwbfile: NWBFile, metadata: dict):
     fiber_photometry_table = FiberPhotometryTable(**fiber_photometry_table_metadata)
     fiber_photometry_table.add_column(
         name="allen_atlas_coordinates",
-        description="The fiber tip coordinates (AP, ML, DV) in Allen Brain Atlas coordinates",
+        description=(
+            "The fiber tip position (AP, ML, DV) as voxel indices in the Allen Mouse Brain Common Coordinate "
+            "Framework at 10 micrometer resolution, from the 'fiber_bottom_AP_idx', 'fiber_bottom_ML_idx' and "
+            "'fiber_bottom_DV_idx' columns of the fiber locations file. The 'coordinates' column holds the same "
+            "positions in mm."
+        ),
     )
     fiber_photometry_table.add_column(
         name="included",
-        description="Whether this fiber has been successfully implanted.",
+        description=(
+            "Whether the lab included this fiber in the analysis, from the 'included' column of the fiber "
+            "locations file (the fibers within the striatum according to the localization of the lab)."
+        ),
     )
 
     fiber_photometry_lab_meta_data = FiberPhotometry(
@@ -178,10 +186,20 @@ def add_fiber_photometry_series(
     default_series_name = fiber_photometry_metadata["FiberPhotometryResponseSeries"][0]["name"]
 
     if default_series_name not in nwbfile.acquisition:
+        has_stimulated_fibers = "stimulated" in fiber_locations_metadata[0]
+        if has_stimulated_fibers and "stimulated" not in fiber_photometry_table.colnames:
+            fiber_photometry_table.add_column(
+                name="stimulated",
+                description="Whether the optogenetic stimulation of this session was delivered through this fiber.",
+            )
         for fiber_ind in range(num_fibers):
             brain_area = fiber_locations_metadata[fiber_ind]["location"]
             included = bool(fiber_locations_metadata[fiber_ind]["included"])
+            stimulated_kwargs = dict()
+            if has_stimulated_fibers:
+                stimulated_kwargs.update(stimulated=bool(fiber_locations_metadata[fiber_ind]["stimulated"]))
             fiber_photometry_table.add_row(
+                **stimulated_kwargs,
                 included=included,
                 location=brain_area,  # TODO: change this in the extension to brain_area
                 coordinates=fiber_locations_metadata[fiber_ind]["coordinates"],

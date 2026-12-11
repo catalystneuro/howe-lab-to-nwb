@@ -111,6 +111,7 @@ class CxdImagingExtractor(ImagingExtractor):
         parsed_metadata = parse_ome_metadata(metadata=self.ome_metadata)
 
         self._num_frames = parsed_metadata["num_frames"]
+        self._num_frames_in_file = parsed_metadata["num_frames"]
         self._num_channels = parsed_metadata["num_channels"]
         self._num_planes = parsed_metadata["num_planes"]
         self._num_rows = parsed_metadata["num_rows"]
@@ -241,6 +242,10 @@ class CxdImagingExtractor(ImagingExtractor):
 
     def get_num_frames(self) -> int:
         return self._num_frames
+
+    def get_num_frames_in_file(self) -> int:
+        """Return the number of frames in the file, which is more than the extracted frames with 'frame_indices'."""
+        return self._num_frames_in_file
 
     def get_sampling_frequency(self):
         return self._sampling_frequency

@@ -29,7 +29,8 @@ def single_wavelength_session_to_nwb(
     nwbfile: Optional[NWBFile] = None,
     sampling_frequency: float = None,
     subject_metadata: Optional[dict] = None,
-    aligned_starting_time: Optional[float] = None,
+    behavior_starting_time: Optional[float] = None,
+    stimulated_fiber_numbers: Optional[List[int]] = None,
     excitation_mode: Literal["single-wavelength", "dual-wavelength"] = "single-wavelength",
     stub_test: bool = False,
 ) -> NWBFile:
@@ -70,8 +71,13 @@ def single_wavelength_session_to_nwb(
         The sampling frequency of the data. If None, the sampling frequency will be read from the .cxd file.
         If missing from the file, the sampling frequency must be provided.
         It must also be provided when 'frame_indices' is used, as the sampling frequency of the selected frames.
-    aligned_starting_time: float, optional
-        The starting time to align the data to. If None, the starting time will be extracted from the behavior data.
+    behavior_starting_time : float, optional
+        The time of the first sample of the processed behavior file that belongs to the imaging file.
+        If None, it is read from 'behavior_file_path'. The time of the first frame of the imaging file is
+        determined from this time and the frame pulses of the camera in the TTL file.
+    stimulated_fiber_numbers : List[int], optional
+        The numbers of the fibers (the 'ROI' column of the fiber locations file, starting at 1) that delivered the
+        optogenetic stimulation in this session.
     subject_metadata : dict, optional
         The metadata for the subject.
     excitation_mode: Literal["single-wavelength", "dual-wavelength"], optional
@@ -134,6 +140,14 @@ def single_wavelength_session_to_nwb(
 
     # Add fiber locations
     fiber_locations_metadata = get_fiber_locations(fiber_locations_file_path)
+    if stimulated_fiber_numbers is not None:
+        num_fibers = len(fiber_locations_metadata)
+        if not all(1 <= fiber_number <= num_fibers for fiber_number in stimulated_fiber_numbers):
+            raise ValueError(
+                f"The stimulated fiber numbers {stimulated_fiber_numbers} must be between 1 and {num_fibers}."
+            )
+        for fiber_ind, fiber_metadata in enumerate(fiber_locations_metadata):
+            fiber_metadata.update(stimulated=(fiber_ind + 1) in stimulated_fiber_numbers)
     conversion_options.update(
         dict(FiberPhotometry=dict(stub_test=stub_test, fiber_locations_metadata=fiber_locations_metadata))
     )
@@ -153,8 +167,8 @@ def single_wavelength_session_to_nwb(
         source_data.update(dict(Behavior=dict(file_path=str(behavior_file_path))))
         conversion_options.update(dict(Behavior=dict(stub_test=stub_test)))
 
-    if behavior_file_path is None and aligned_starting_time is None:
-        raise ValueError("Either the behavior file path or the aligned starting time must be provided.")
+    if behavior_file_path is None and behavior_starting_time is None:
+        raise ValueError("Either the behavior file path or the behavior starting time must be provided.")
 
     # Add behavior camera recording (optional)
     subject_id = raw_fiber_photometry_file_path.parent.parent.name
@@ -241,7 +255,7 @@ def single_wavelength_session_to_nwb(
             nwbfile=nwbfile,
             metadata=metadata,
             conversion_options=conversion_options,
-            aligned_starting_time=aligned_starting_time,
+            behavior_starting_time=behavior_starting_time,
         )
 
     if nwbfile_path is None:

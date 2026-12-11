@@ -42,6 +42,7 @@ def convert_all_single_wavelength_sessions(
         _get_subject_metadata_from_dataframe,
         _get_ttl_stream_name_from_file_path,
         _get_indicator_from_aav_string,
+        _get_stimulated_fiber_numbers,
     )
 
     data_table_dict = pd.read_excel(data_table_path, sheet_name=["Sessions", "Mice"])
@@ -86,7 +87,8 @@ def convert_all_single_wavelength_sessions(
 
         session_folder_path = ttl_file_paths[0].parent
 
-        imaging_file_paths = list(session_folder_path.glob("*.cxd"))
+        # The '[!.]' in the file patterns skips the hidden '._*' files that macOS writes on external drives
+        imaging_file_paths = list(session_folder_path.glob("[!.]*.cxd"))
         if not len(imaging_file_paths):
             warn(f"No .cxd files found in '{session_folder_path}'.")
             progress_bar.update(1)
@@ -101,7 +103,7 @@ def convert_all_single_wavelength_sessions(
             progress_bar.update(1)
             continue
 
-        fiber_photometry_file_pattern = "*_MC_ROIs*.mat"
+        fiber_photometry_file_pattern = "[!.]*_MC_ROIs*.mat"
         fiber_photometry_file_paths = list(session_folder_path.glob(fiber_photometry_file_pattern))
         if not len(fiber_photometry_file_paths):
             warn(f"No fiber photometry files found in '{session_folder_path}'. Skipping session.")
@@ -111,7 +113,7 @@ def convert_all_single_wavelength_sessions(
             fiber_photometry_file_path = fiber_photometry_file_paths[0]
 
         motion_corrected_file_path = None
-        motion_corrected_file_paths = list(session_folder_path.glob("*.tif"))
+        motion_corrected_file_paths = list(session_folder_path.glob("[!.]*.tif"))
         if len(motion_corrected_file_paths):
             motion_corrected_file_path = motion_corrected_file_paths[0]
 
@@ -125,6 +127,14 @@ def convert_all_single_wavelength_sessions(
         indicator = _get_indicator_from_aav_string(aav_string)
         excitation_wavelength_in_nm = row["LED excitation wavelength (nm)"]
         ttl_stream_name = _get_ttl_stream_name_from_file_path(processed_behavior_file_name)
+
+        stimulated_fiber_numbers = None
+        if pd.notna(row["Optogenetic excitation laser (nm)"]):
+            stimulated_fiber_numbers = _get_stimulated_fiber_numbers(
+                session_folder_path=session_folder_path, raw_behavior_file_name=behavior_file_name
+            )
+            if stimulated_fiber_numbers is None:
+                warn(f"The stimulated fibers of '{behavior_file_name}' are not known and are not written.")
 
         nwbfile_path = nwbfile_folder_path / f"{subject_id}-{session_folder_path.name}.nwb"
         if stub_test:
@@ -148,6 +158,7 @@ def convert_all_single_wavelength_sessions(
             behavior_file_path=processed_behavior_file_path,
             nwbfile_path=nwbfile_path,
             subject_metadata=subject_metadata,
+            stimulated_fiber_numbers=stimulated_fiber_numbers,
             stub_test=stub_test,
         )
 
